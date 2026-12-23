@@ -1,0 +1,4 @@
+1 ICON "tetherlock.ico"
+2 ICON "tetherlock-armed.ico"
+3 ICON "tetherlock-disarmed.ico"
+1 24 "app.manifest"
