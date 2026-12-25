@@ -1,6 +1,6 @@
 use super::style::*;
 use crate::sys;
-use eframe::egui::{self, RichText};
+use egui::{self, RichText};
 
 fn bullets(ui: &mut egui::Ui, title: &str, items: &[&str]) {
     card(ui, title, |ui| {

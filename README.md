@@ -48,7 +48,7 @@ Unplug the stick and TetherLock locks, suspends, hibernates, shuts down or resta
 **Linux:**
 - x86-64 with systemd (`loginctl`, `systemctl`, `busctl`)
 - glibc 2.39 or later (for example Ubuntu 24.04)
-- a desktop with Vulkan or OpenGL support
+- an X11 or Wayland desktop
 - for notifications, `notify-send` (package `libnotify-bin`)
 - for the tray icon on GNOME, the AppIndicator extension
 
@@ -140,7 +140,7 @@ TetherLock is a convenience and deterrence tool:
 
 ## Building from source
 
-TetherLock is written in Rust, with egui/eframe for the interface and SQLite for storage.
+TetherLock is written in Rust, with egui for the interface, drawn in software so that no graphics driver is loaded and SQLite for storage.
 
 Install Rust from https://rustup.rs. Windows also needs the Visual Studio C++ Build Tools with the Windows SDK; macOS needs the Xcode command line tools (`xcode-select --install`).
 
@@ -161,7 +161,7 @@ TetherLock-Source-Code/
 ├── src/
 │   ├── main.rs           entry point: window, monitor or watchdog
 │   ├── core/             shared logic: states, actions, database, PIN, detection
-│   ├── gui/              the window, identical on every system
+│   ├── gui/              the window and its software renderer, identical on every system
 │   └── platform/
 │       ├── windows/      Windows APIs
 │       └── unix/         Linux and macOS

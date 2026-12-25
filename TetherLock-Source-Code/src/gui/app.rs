@@ -2,7 +2,7 @@ use super::info;
 use super::style::*;
 use crate::sys::{self, actions, devices};
 use anyhow::{Context as _, Result};
-use eframe::egui::{self, RichText};
+use egui::{self, RichText};
 use std::time::{Duration, Instant};
 use tetherlock_core::model::*;
 use tetherlock_core::pin;
@@ -801,8 +801,9 @@ impl App {
     }
 }
 
-impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+impl App {
+    /// Builds one frame of the window.
+    pub fn frame(&mut self, ctx: &egui::Context) {
         // Minimizing releases the whole window process; the tray monitor stays.
         if ctx.input(|i| i.viewport().minimized == Some(true)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

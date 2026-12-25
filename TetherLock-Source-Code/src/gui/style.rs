@@ -1,5 +1,5 @@
 //! Visual language: flat graphite surfaces, one light blue accent.
-use eframe::egui::{self, vec2, Color32, FontFamily, FontId, Pos2, RichText, Rounding, Stroke, TextStyle};
+use egui::{self, vec2, Color32, FontFamily, FontId, Pos2, RichText, Rounding, Stroke, TextStyle};
 
 pub const LOGO: &[u8] = include_bytes!("../../assets/tetherlock-logo-64.rgba");
 pub const BG: Color32 = Color32::from_rgb(15, 17, 21);

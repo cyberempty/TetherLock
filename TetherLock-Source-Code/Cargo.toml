@@ -19,9 +19,13 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 rand = "0.8"
 anyhow = "1"
 plist = "1"
+# The window is drawn in software (src/gui/raster.rs): no graphics driver is loaded.
+egui = { version = "0.29", default-features = false, features = ["default_fonts"] }
+egui-winit = { version = "0.29", default-features = false, features = ["clipboard", "links"] }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
+softbuffer = "0.4"
 
 [target.'cfg(windows)'.dependencies]
-eframe = { version = "0.29", default-features = false, features = ["default_fonts", "wgpu"] }
 rfd = "0.15"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
@@ -49,12 +53,12 @@ windows-sys = { version = "0.59", features = [
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.29", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+egui-winit = { version = "0.29", default-features = false, features = ["x11", "wayland"] }
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita"] }
 rfd = "0.15"
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-eframe = { version = "0.29", default-features = false, features = ["default_fonts", "wgpu"] }
 rfd = "0.15"
 
 # Keep PIN hashing fast in debug builds.
