@@ -6,7 +6,7 @@ fn bullets(ui: &mut egui::Ui, title: &str, items: &[&str]) {
     card(ui, title, |ui| {
         for item in items {
             ui.horizontal_top(|ui| {
-                ui.label(RichText::new("•").color(MUTED));
+                ui.label(RichText::new("•").color(muted()));
                 ui.add(egui::Label::new(*item).wrap());
             });
         }
@@ -44,7 +44,7 @@ pub fn show(ui: &mut egui::Ui) {
                 ("Database and settings", data.as_str()),
                 ("System", sys::OS_NAME),
             ] {
-                ui.label(RichText::new(k).color(MUTED));
+                ui.label(RichText::new(k).color(muted()));
                 ui.add(egui::Label::new(v).wrap());
                 ui.end_row();
             }

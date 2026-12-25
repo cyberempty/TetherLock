@@ -24,6 +24,10 @@ Unplug the stick and TetherLock locks, suspends, hibernates, shuts down or resta
 
 ## Screenshots
 
+**Light mode:** the button at the bottom of the menu switches between dark and light, and the choice is remembered.
+
+![Dashboard in light mode](images/dashboard-light.png)
+
 **Removal action:** choose what happens when the key is unplugged.
 
 ![Removal action page](images/removal-action.png)

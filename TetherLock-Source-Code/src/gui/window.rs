@@ -32,7 +32,7 @@ struct Shell {
 
 pub fn run(app: App) -> anyhow::Result<()> {
     let ctx = egui::Context::default();
-    style::apply(&ctx);
+    style::apply(&ctx, app.light_theme());
     let mut shell = Shell { app, ctx, painter: Painter::default(), view: None, shown: 0, wake: None, error: None };
     EventLoop::new()?.run_app(&mut shell)?;
     match shell.error {
@@ -46,7 +46,7 @@ impl Shell {
         let attributes = Window::default_attributes()
             .with_title("TetherLock")
             .with_window_icon(Icon::from_rgba(style::LOGO.to_vec(), 64, 64).ok())
-            .with_theme(Some(Theme::Dark))
+            .with_theme(Some(if style::is_light() { Theme::Light } else { Theme::Dark }))
             .with_inner_size(LogicalSize::new(1040.0, 720.0))
             .with_min_inner_size(LogicalSize::new(820.0, 560.0));
         let window = Rc::new(events.create_window(attributes)?);
@@ -57,7 +57,7 @@ impl Shell {
             egui::ViewportId::ROOT,
             &window,
             Some(window.scale_factor() as f32),
-            Some(Theme::Dark),
+            None,
             Some(2048),
         );
         Ok(View { window, surface, input, info: Default::default() })
@@ -76,6 +76,11 @@ impl Shell {
             events.exit();
             return Ok(());
         }
+        for command in viewport.map_or(&[][..], |v| &v.commands) {
+            if let egui::ViewportCommand::SetTheme(theme) = command {
+                view.window.set_theme(Some(if *theme == egui::SystemTheme::Light { Theme::Light } else { Theme::Dark }));
+            }
+        }
         self.wake = viewport.and_then(|v| Instant::now().checked_add(v.repaint_delay));
 
         let textures_changed = !output.textures_delta.set.is_empty();
@@ -90,7 +95,7 @@ impl Shell {
             if textures_changed || fingerprint != self.shown {
                 view.surface.resize(width, height).map_err(|e| anyhow::anyhow!("{e}"))?;
                 let mut buffer = view.surface.buffer_mut().map_err(|e| anyhow::anyhow!("{e}"))?;
-                self.painter.paint(&mut buffer, size.width, size.height, output.pixels_per_point, style::BG, &primitives);
+                self.painter.paint(&mut buffer, size.width, size.height, output.pixels_per_point, style::bg(), &primitives);
                 buffer.present().map_err(|e| anyhow::anyhow!("{e}"))?;
                 self.shown = fingerprint;
             }

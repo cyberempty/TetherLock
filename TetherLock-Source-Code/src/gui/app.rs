@@ -133,6 +133,10 @@ impl App {
         Ok(app)
     }
 
+    pub fn light_theme(&self) -> bool {
+        self.store.flag("light_theme")
+    }
+
     fn log(&self, kind: &str, detail: &str) {
         self.store.log(&sys::now_string(), kind, detail);
     }
@@ -306,7 +310,7 @@ impl App {
                 if ui.memory(|m| m.focused().is_none()) {
                     field.request_focus();
                 }
-                ui.colored_label(RED, &self.pin_error);
+                ui.colored_label(red(), &self.pin_error);
                 let mut confirm = enter;
                 let mut cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
                 ui.horizontal(|ui| {
@@ -362,41 +366,49 @@ impl App {
     fn dashboard(&mut self, ui: &mut egui::Ui) {
         let (color, title, note) = if !self.healthy() {
             if self.monitor_started.elapsed() < Duration::from_secs(4) {
-                (ACCENT, "Starting the monitor…", String::new())
+                (accent(), "Starting the monitor…", String::new())
             } else {
-                (RED, "Monitoring is off", "This computer is not protected.".into())
+                (red(), "Monitoring is off", "This computer is not protected.".into())
             }
         } else if !self.status.error.is_empty() {
-            (RED, "Monitor error", self.status.error.clone())
+            (red(), "Monitor error", self.status.error.clone())
         } else {
             match self.status.state.as_str() {
-                "Protected" => (GREEN, "Protected", "Unplugging the key runs the action below.".into()),
-                "Countdown" => (RED, "Countdown", format!("Action in {} s", self.status.countdown_secs)),
-                "Action executed" => (ACCENT, "Action executed", "Plug the key back in.".into()),
-                "Waiting for key" => (ACCENT, "Waiting for your key", "Protection starts when you plug it in.".into()),
-                _ => (MUTED, "Protection is off", "Arm it when you are ready.".into()),
+                "Protected" => (green(), "Protected", "Unplugging the key runs the action below.".into()),
+                "Countdown" => (red(), "Countdown", format!("Action in {} s", self.status.countdown_secs)),
+                "Action executed" => (accent(), "Action executed", "Plug the key back in.".into()),
+                "Waiting for key" => (accent(), "Waiting for your key", "Protection starts when you plug it in.".into()),
+                _ => (muted(), "Protection is off", "Arm it when you are ready.".into()),
             }
         };
         let protected = self.healthy() && self.status.error.is_empty() && matches!(self.status.state.as_str(), "Protected" | "Countdown");
-        card(ui, "", |ui| {
+        let gap = 14.0;
+        let height = (ui.available_height() - SUMMARY_HEIGHT - gap).max(330.0);
+        let width = ui.available_width();
+        let (panel, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+        ui.painter().rect_filled(panel, 22.0, surface_color());
+        let content = if self.running { 290.0 } else { 334.0 };
+        let top = panel.top() + ((height - content) / 2.0).max(16.0);
+        let area = egui::Rect::from_min_max(egui::pos2(panel.left(), top), panel.max);
+        // A child that takes no space of its own: the panel is already allocated.
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        {
+            let ui = &mut inside;
             ui.vertical_centered(|ui| {
-                ui.add_space(14.0);
-                let (r, _) = ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
-                ui.painter().circle_filled(r.center(), 48.0, color.gamma_multiply(0.10));
-                ui.painter().circle_filled(r.center(), 36.0, color.gamma_multiply(0.16));
+                let (r, _) = ui.allocate_exact_size(egui::vec2(128.0, 128.0), egui::Sense::hover());
+                ui.painter().rect_stroke(r.shrink(1.5), 48.0, egui::Stroke::new(3.0_f32, color));
                 let lock = if protected { Icon::Lock } else { Icon::Unlock };
-                lock.paint_scaled(ui.painter(), r.center(), color, 1.9);
-                ui.add_space(6.0);
-                ui.label(RichText::new(title).size(28.0).color(color));
-                ui.label(RichText::new(note).color(MUTED));
-                ui.add_space(10.0);
+                lock.paint_scaled(ui.painter(), r.center(), color, 2.5);
+                ui.add_space(8.0);
+                ui.label(RichText::new(title).font(bold(36.0)));
+                ui.label(RichText::new(note).color(muted()).size(16.0));
+                ui.add_space(12.0);
                 if self.registrations.is_empty() {
                     if ui.add(primary("Register a USB key")).clicked() {
                         self.tab = Tab::Devices;
                     }
                 } else if self.config.armed {
-                    let button = egui::Button::new("Disarm protection").rounding(10.0).min_size(egui::vec2(160.0, 40.0));
-                    if ui.add(button).clicked() {
+                    if ui.add(primary("Disarm protection")).clicked() {
                         self.request(Guarded::Disarm);
                     }
                 } else if ui.add(primary("Arm protection")).clicked() {
@@ -405,9 +417,9 @@ impl App {
                 if !self.running && ui.button("Start monitoring").clicked() {
                     self.start_monitor();
                 }
-                ui.add_space(8.0);
             });
-        });
+        }
+        ui.add_space(gap - ui.spacing().item_spacing.y);
         let connected = self.registrations.iter().filter(|r| self.keys.iter().any(|(t, _)| t == &r.token)).count();
         let (key, key_note) = match self.registrations.as_slice() {
             [] => ("None".to_string(), "Key".to_string()),
@@ -417,14 +429,15 @@ impl App {
         let delay = if self.config.delay_secs == 0 { "Immediate".into() } else { format!("{} s", self.config.delay_secs) };
         let (action_icon, _) = action_look(self.config.action);
         let mut go = None;
+        ui.spacing_mut().item_spacing.x = gap;
         ui.columns(3, |columns| {
-            if tile(&mut columns[0], Icon::Key, &key, &key_note, false, true).clicked() {
-                go = Some(Tab::Keys);
-            }
-            if tile(&mut columns[1], action_icon, self.config.action.label(), "When removed", false, true).clicked() {
+            if summary(&mut columns[0], action_icon, "When removed", self.config.action.label()).clicked() {
                 go = Some(Tab::Protection);
             }
-            if tile(&mut columns[2], Icon::Clock, &delay, "Delay", false, true).clicked() {
+            if summary(&mut columns[1], Icon::Key, &key_note, &key).clicked() {
+                go = Some(Tab::Keys);
+            }
+            if summary(&mut columns[2], Icon::Clock, "Delay", &delay).clicked() {
                 go = Some(Tab::Protection);
             }
         });
@@ -432,14 +445,6 @@ impl App {
             self.tab = tab;
             self.refreshed = None;
         }
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if self.healthy() {
-                pill(ui, "Background monitor running", GREEN);
-            } else {
-                pill(ui, "Background monitor not running", RED);
-            }
-        });
     }
 
     fn register(&mut self, device: &UsbDevice) -> Result<String> {
@@ -520,12 +525,12 @@ impl App {
             card(ui, "", |ui| {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
-                    Icon::Key.paint(ui.painter(), r.center(), ACCENT);
+                    Icon::Key.paint(ui.painter(), r.center(), accent());
                     ui.label(RichText::new(reg.label()).size(17.0).strong());
                     if connected {
-                        pill(ui, "Connected", GREEN);
+                        pill(ui, "Connected", green());
                     } else {
-                        pill(ui, "Not connected", MUTED);
+                        pill(ui, "Not connected", muted());
                     }
                 });
                 hint(ui, &format!("{}  {}", reg.device.display_name(), reg.device.serial));
@@ -543,7 +548,7 @@ impl App {
                         self.report(r);
                     }
                     let confirming = self.confirm_unregister.as_ref() == Some(&reg.token);
-                    let text = RichText::new(if confirming { "Confirm removal" } else { "Remove" }).color(RED);
+                    let text = RichText::new(if confirming { "Confirm removal" } else { "Remove" }).color(red());
                     if ui.button(text).clicked() {
                         if confirming {
                             self.confirm_unregister = None;
@@ -569,7 +574,7 @@ impl App {
             let title = self.token_of(&d).and_then(|t| self.registrations.iter().find(|r| r.token == t)).map_or_else(|| d.display_name(), Registration::label);
             card(ui, &title, |ui| {
                 if registered {
-                    ui.horizontal(|ui| pill(ui, "Registered key", GREEN));
+                    ui.horizontal(|ui| pill(ui, "Registered key", green()));
                 }
                 let serial = if d.serial.is_empty() { "not available" } else { &d.serial };
                 ui.label(format!("Serial: {serial}    VID:PID {:04X}:{:04X}    Capacity: {}", d.vid, d.pid, size_text(d.capacity)));
@@ -579,7 +584,7 @@ impl App {
                 }
                 ui.label(RichText::new(&d.instance_id).weak().small());
                 if !d.strong_identity() {
-                    ui.colored_label(ACCENT, "Weak identification: with no serial number the registration file is also used, and anyone can copy it.");
+                    ui.colored_label(accent(), "Weak identification: with no serial number the registration file is also used, and anyone can copy it.");
                 }
                 let chosen = self.selected.as_deref() == Some(&d.instance_id);
                 if ui.add(egui::Button::new(if chosen { "Selected" } else { "Select" }).selected(chosen)).clicked() {
@@ -647,7 +652,7 @@ impl App {
             });
         }
         if c.action == Action::Hibernate && !actions::hibernate_available() {
-            ui.colored_label(ACCENT, sys::HIBERNATE_OFF);
+            ui.colored_label(accent(), sys::HIBERNATE_OFF);
         }
         if let (Action::Sleep, Some(note)) = (c.action, sys::SLEEP_HINT) {
             hint(ui, note);
@@ -661,9 +666,9 @@ impl App {
                 ui.label(sys::SHELL_NOTE);
                 ui.add(egui::TextEdit::singleline(&mut c.command).desired_width(f32::INFINITY).char_limit(2000));
                 if actions::command_authorized(&c) {
-                    ui.colored_label(GREEN, "Command authorized on this PC");
+                    ui.colored_label(green(), "Command authorized on this PC");
                 } else {
-                    ui.colored_label(ACCENT, "Not authorized: on removal the PC would only be locked.");
+                    ui.colored_label(accent(), "Not authorized: on removal the PC would only be locked.");
                 }
                 if ui.button("Authorize this command").clicked() && !c.command.trim().is_empty() {
                     match actions::authorize_command(&c.command) {
@@ -686,7 +691,7 @@ impl App {
             });
             changed |= toggle(ui, &mut c.cancel_on_reconnect, "Cancel if the key is plugged back in during the delay").changed();
             changed |= toggle(ui, &mut c.auto_rearm, "Re-arm automatically when the key returns").changed();
-            ui.label(RichText::new("Without automatic re-arming you have to press “Arm protection”.").color(MUTED));
+            ui.label(RichText::new("Without automatic re-arming you have to press “Arm protection”.").color(muted()));
         });
         if changed {
             let new = c.clone();
@@ -786,11 +791,11 @@ impl App {
             }
             egui::Grid::new("events").num_columns(3).spacing([16.0, 8.0]).show(ui, |ui| {
                 for e in &self.events {
-                    ui.label(RichText::new(&e.when).color(MUTED).size(13.0));
+                    ui.label(RichText::new(&e.when).color(muted()).size(13.0));
                     let color = match e.kind.as_str() {
-                        "Error" | "Alert" => RED,
-                        "Action" => ACCENT,
-                        _ => MUTED,
+                        "Error" | "Alert" => red(),
+                        "Action" => accent(),
+                        _ => muted(),
                     };
                     ui.horizontal(|ui| pill(ui, &e.kind, color));
                     ui.add(egui::Label::new(&e.detail).wrap());
@@ -819,26 +824,30 @@ impl App {
             .get_or_insert_with(|| ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([64, 64], LOGO), Default::default()))
             .id();
 
-        let nav = egui::Frame::none().fill(SIDEBAR).inner_margin(14.0);
+        let nav = egui::Frame::none().fill(bg()).inner_margin(14.0);
+        let floating = egui::Frame::none().fill(surface_color()).rounding(22.0).inner_margin(egui::Margin::symmetric(12.0, 18.0));
         let healthy = self.healthy();
-        egui::SidePanel::left("nav").show_separator_line(false).resizable(false).exact_width(220.0).frame(nav).show(ctx, |ui| {
+        let mut switch_theme = false;
+        egui::SidePanel::left("nav").show_separator_line(false).resizable(false).exact_width(204.0).frame(nav).show(ctx, |ui| {
+            floating.show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
             ui.horizontal(|ui| {
-                ui.image((logo, egui::vec2(36.0, 36.0)));
-                ui.label(RichText::new("TetherLock").size(22.0).strong());
+                ui.image((logo, egui::vec2(32.0, 32.0)));
+                ui.label(RichText::new("TetherLock").font(bold(20.0)));
             });
-            ui.add_space(18.0);
+            ui.add_space(16.0);
             ui.spacing_mut().item_spacing.y = 4.0;
             for (tab, label, icon) in TABS {
                 let on = self.tab == tab;
                 let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label));
                 if on || resp.hovered() || resp.has_focus() {
-                    ui.painter().rect_filled(r, 10.0, if on { ACCENT.gamma_multiply(0.13) } else { RAISED });
+                    ui.painter().rect_filled(r, 20.0, if on { soft() } else { raised() });
                 }
-                let color = if on { ACCENT } else { MUTED };
+                let color = if on { accent() } else { muted() };
                 icon.paint(ui.painter(), r.left_center() + egui::vec2(22.0, 0.0), color);
-                let text = if on { TEXT } else { MUTED };
-                ui.painter().text(r.left_center() + egui::vec2(44.0, 0.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.5), text);
+                let font = if on { bold(14.5) } else { egui::FontId::proportional(14.5) };
+                ui.painter().text(r.left_center() + egui::vec2(44.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
                 if resp.clicked() {
                     self.tab = tab;
                     self.message = None;
@@ -849,31 +858,51 @@ impl App {
                 }
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                let label = if is_light() { "Dark mode" } else { "Light mode" };
+                let button = egui::Button::new(label)
+                    .fill(egui::Color32::TRANSPARENT)
+                    .rounding(12.0)
+                    .min_size(egui::vec2(ui.available_width(), 40.0));
+                switch_theme = ui.add(button).clicked();
                 if !healthy {
-                    ui.label(RichText::new("Monitoring is off").color(RED).size(13.0));
+                    ui.label(RichText::new("Monitoring is off").color(red()).size(13.0));
                 }
             });
+            });
         });
-        let page = egui::Frame::none().fill(BG).inner_margin(egui::Margin::symmetric(28.0, 22.0));
+        if switch_theme {
+            let light = !is_light();
+            set_theme(ctx, light);
+            if let Err(e) = self.store.set_flag("light_theme", light) {
+                self.report(Err(e));
+            }
+            ctx.request_repaint();
+        }
+        let page = egui::Frame::none().fill(bg()).inner_margin(egui::Margin { left: 0.0, right: 14.0, top: 14.0, bottom: 14.0 });
         egui::CentralPanel::default().frame(page).show(ctx, |ui| {
             if self.pending.is_some() {
                 self.unlock_view(ui);
                 return;
             }
-            ui.heading(TABS.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1));
-            ui.add_space(8.0);
+            if self.tab != Tab::Dashboard {
+                ui.add_space(8.0);
+                ui.heading(TABS.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1));
+                ui.add_space(8.0);
+            }
             if let Some((ok, text)) = self.message.clone() {
                 card(ui, "", |ui| {
                     ui.horizontal(|ui| {
                         if ui.button("Dismiss").clicked() {
                             self.message = None;
                         }
-                        ui.add(egui::Label::new(RichText::new(text).color(if ok { GREEN } else { RED })).wrap());
+                        ui.add(egui::Label::new(RichText::new(text).color(if ok { green() } else { red() })).wrap());
                     });
                 });
             }
             egui::ScrollArea::vertical().id_salt(self.tab as u8).auto_shrink(false).show(ui, |ui| {
-                ui.set_max_width(ui.available_width().min(760.0));
+                if self.tab != Tab::Dashboard {
+                    ui.set_max_width(ui.available_width().min(860.0));
+                }
                 ui.spacing_mut().scroll.bar_width = 6.0;
                 match self.tab {
                     Tab::Dashboard => self.dashboard(ui),
