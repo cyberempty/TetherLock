@@ -2,6 +2,7 @@
 use super::app::App;
 use super::raster::Painter;
 use super::style;
+use super::titlebar;
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -45,10 +46,14 @@ impl Shell {
     fn open(&self, events: &ActiveEventLoop) -> anyhow::Result<View> {
         let attributes = Window::default_attributes()
             .with_title("TetherLock")
+            .with_decorations(!titlebar::CUSTOM)
             .with_window_icon(Icon::from_rgba(style::LOGO.to_vec(), 64, 64).ok())
             .with_theme(Some(if style::is_light() { Theme::Light } else { Theme::Dark }))
             .with_inner_size(LogicalSize::new(1040.0, 720.0))
             .with_min_inner_size(LogicalSize::new(820.0, 560.0));
+        // Windows drops the shadow of a frameless window unless asked to keep it.
+        #[cfg(windows)]
+        let attributes = winit::platform::windows::WindowAttributesExtWindows::with_undecorated_shadow(attributes, true);
         let window = Rc::new(events.create_window(attributes)?);
         let context = softbuffer::Context::new(window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
         let surface = softbuffer::Surface::new(&context, window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -77,8 +82,20 @@ impl Shell {
             return Ok(());
         }
         for command in viewport.map_or(&[][..], |v| &v.commands) {
-            if let egui::ViewportCommand::SetTheme(theme) = command {
-                view.window.set_theme(Some(if *theme == egui::SystemTheme::Light { Theme::Light } else { Theme::Dark }));
+            match command {
+                egui::ViewportCommand::SetTheme(theme) => {
+                    view.window.set_theme(Some(if *theme == egui::SystemTheme::Light { Theme::Light } else { Theme::Dark }));
+                }
+                egui::ViewportCommand::Minimized(on) => view.window.set_minimized(*on),
+                egui::ViewportCommand::Maximized(on) => view.window.set_maximized(*on),
+                // Refusals only mean the system cannot move the window right now.
+                egui::ViewportCommand::StartDrag => {
+                    let _ = view.window.drag_window();
+                }
+                egui::ViewportCommand::BeginResize(direction) => {
+                    let _ = view.window.drag_resize_window(resize_direction(*direction));
+                }
+                _ => {}
             }
         }
         self.wake = viewport.and_then(|v| Instant::now().checked_add(v.repaint_delay));
@@ -104,6 +121,21 @@ impl Shell {
             self.painter.free_texture(id);
         }
         Ok(())
+    }
+}
+
+fn resize_direction(d: egui::viewport::ResizeDirection) -> winit::window::ResizeDirection {
+    use egui::viewport::ResizeDirection as E;
+    use winit::window::ResizeDirection as W;
+    match d {
+        E::North => W::North,
+        E::South => W::South,
+        E::East => W::East,
+        E::West => W::West,
+        E::NorthEast => W::NorthEast,
+        E::SouthEast => W::SouthEast,
+        E::NorthWest => W::NorthWest,
+        E::SouthWest => W::SouthWest,
     }
 }
 

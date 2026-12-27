@@ -1,4 +1,5 @@
 use super::info;
+use super::titlebar;
 use super::style::*;
 use crate::sys::{self, actions, devices};
 use anyhow::{Context as _, Result};
@@ -39,8 +40,8 @@ enum FolderName {
 
 const TABS: [(Tab, &str, Icon); 7] = [
     (Tab::Dashboard, "Dashboard", Icon::Home),
-    (Tab::Devices, "USB Devices", Icon::Usb),
-    (Tab::Keys, "Registered Keys", Icon::Key),
+    (Tab::Keys, "My keys", Icon::Key),
+    (Tab::Devices, "Add a key", Icon::Usb),
     (Tab::Protection, "Removal action", Icon::Bolt),
     (Tab::Settings, "Settings", Icon::Sliders),
     (Tab::Events, "Event log", Icon::List),
@@ -831,6 +832,7 @@ impl App {
         self.tray_request();
         ctx.request_repaint_after(Duration::from_millis(300));
         set_mood(ctx, self.mood());
+        titlebar::show(ctx);
 
         let nav = egui::Frame::none().fill(side_color()).inner_margin(egui::Margin::symmetric(14.0, 24.0));
         let healthy = self.healthy();
@@ -883,7 +885,7 @@ impl App {
             }
             ctx.request_repaint();
         }
-        let page = egui::Frame::none().fill(bg()).inner_margin(egui::Margin::symmetric(32.0, 28.0));
+        let page = egui::Frame::none().fill(bg()).inner_margin(egui::Margin { left: 32.0, right: 32.0, top: titlebar::HEIGHT + 8.0, bottom: 28.0 });
         egui::CentralPanel::default().frame(page).show(ctx, |ui| {
             if self.pending.is_some() {
                 self.unlock_view(ui);

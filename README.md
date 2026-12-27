@@ -12,7 +12,7 @@ Unplug the stick and TetherLock locks, suspends, hibernates, shuts down or resta
 - [Package contents](#package-contents)
 - [System requirements](#system-requirements)
 - [Installation](#installation)
-- [Getting started](#getting-started)
+- [Tutorial](#tutorial)
 - [Removal actions](#removal-actions)
 - [Options](#options)
 - [Logs](#logs)
@@ -24,17 +24,21 @@ Unplug the stick and TetherLock locks, suspends, hibernates, shuts down or resta
 
 ## Screenshots
 
+The whole window takes the colour of the current state.
+
+**Green: protected** (shown at the top of this page).
+
+**Red: not protected.**
+
+![Dashboard with protection off](images/dashboard-off.png)
+
+**Orange: in between,** for example waiting for the key or counting down.
+
+![Dashboard waiting for the key](images/dashboard-waiting.png)
+
 **Light mode:** the button at the bottom of the menu switches between dark and light, and the choice is remembered.
 
 ![Dashboard in light mode](images/dashboard-light.png)
-
-**Removal action:** choose what happens when the key is unplugged.
-
-![Removal action page](images/removal-action.png)
-
-**Settings:** PIN, startup, key recognition and background monitoring.
-
-![Settings page](images/settings.png)
 
 ## Package contents
 
@@ -43,7 +47,7 @@ Unplug the stick and TetherLock locks, suspends, hibernates, shuts down or resta
 | `TetherLock-Portable-Windows` | Program for Windows (64-bit) |
 | `TetherLock-Portable-Linux` | Program for Linux (x86-64) |
 | `TetherLock-Source-Code` | Complete source code |
-| `images` | Screenshots used in this document |
+| `images` | Screenshots used in this document (taken on Linux with a simulated key) |
 
 ## System requirements
 
@@ -60,26 +64,78 @@ Unplug the stick and TetherLock locks, suspends, hibernates, shuts down or resta
 
 ## Installation
 
-TetherLock is portable and needs no installer. Copy the folder for your system to the computer, **not to the USB stick**.
+TetherLock is portable: there is no installer. **Keep it on the computer, not on the USB stick.**
 
-**Windows:** double-click `TetherLock.exe`. The program is not code-signed, so SmartScreen may show a warning.
+### Windows
 
-**Linux:** open a terminal in the folder and run:
+1. Unzip the package.
+2. Copy the `TetherLock-Portable-Windows` folder to a place you will keep, for example `Documents`.
+3. Double-click `TetherLock.exe`. The program is not code-signed: if SmartScreen appears, check that the file is the one you expect, then choose **More info > Run anyway**.
+
+### Linux
+
+1. Unzip the package and copy the `TetherLock-Portable-Linux` folder to your home folder.
+2. Open a terminal in that folder and run:
 
 ```sh
 chmod +x TetherLock
 ./TetherLock
 ```
 
-**Upgrading:** choose **Stop monitoring**, replace only the program file, and keep your `data` folder.
+### Upgrading
 
-## Getting started
+Open **Settings**, choose **Stop monitoring**, replace only the program file and keep the `data` folder: it holds your keys and settings.
 
-1. **USB Devices:** select your stick, give it a name and press **Register**. A small folder is created on the stick; your files are not touched.
-2. **Removal action:** choose what happens when the stick is unplugged, and an optional delay.
-3. **Dashboard:** press **Arm protection**. The status changes to **Protected**.
+### Uninstalling
 
-Test with **Lock the computer** first, with your work saved. Closing the window leaves protection running.
+Turn off **Start monitoring when I sign in**, choose **Stop monitoring**, then delete the folder.
+
+## Tutorial
+
+Save your work before the first test.
+
+### 1. Register a USB stick
+
+Plug in the stick and open **Add a key** (on Linux it must be mounted). Press **Select**, type a name if you like, keep or change the folder name and press **Register**. A small folder is created on the stick; your files are not touched.
+
+![Add a key page](images/add-key.png)
+
+### 2. Check your keys
+
+**My keys** lists the registered sticks. You can rename one (**Save name**), check it (**Verify**) or **Remove** it. You can register more than one.
+
+![My keys page](images/my-keys.png)
+
+### 3. Choose what happens
+
+In **Removal action** pick one action; start with **Lock the computer**. Below you can set a delay (a preset or **Custom**, up to 600 seconds), cancel the action if the key is plugged back in during the delay, and re-arm automatically when the key returns.
+
+![Removal action page](images/removal-action.png)
+
+### 4. Arm and test
+
+On the **Dashboard** press **Arm protection**. The window turns green and shows **Protected**. Unplug the stick: the chosen action runs. Press **Disarm protection** to switch it off.
+
+![Protected dashboard](images/dashboard.png)
+
+You can close the window: monitoring continues in the background. Start TetherLock again to reopen it.
+
+### 5. Settings
+
+- **PIN (optional):** 4 to 64 characters, asked before disarming.
+- **Startup:** start monitoring when you sign in.
+- **Recognition:** also require the registration file on the key.
+- **Background monitoring:** stop TetherLock completely.
+
+![Settings page](images/settings.png)
+
+### 6. Event log
+
+**Event log** shows what happened. **Export CSV** saves it and **Clear log** empties it.
+
+### The window
+
+There is no separate title bar: drag the top edge to move the window, double-click it to maximise, and use the three buttons at the top right.
 
 ## Removal actions
 
@@ -191,7 +247,7 @@ These need a program built with `--features simulate`, which reads keys from `da
 
 | System | Status |
 |---|---|
-| Windows | Interface shown above; removal actions verified only under Wine with a simulated key |
+| Windows | Removal actions verified only under Wine with a simulated key; the new interface has been built but not yet run on Windows |
 | Linux | Tested with a simulated key and stand-in system commands; not yet on real hardware |
 | macOS | Source code only; never built or run |
 

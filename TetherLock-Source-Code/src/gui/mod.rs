@@ -2,6 +2,7 @@ mod app;
 mod info;
 mod raster;
 mod style;
+mod titlebar;
 mod window;
 
 pub fn run() -> anyhow::Result<()> {
