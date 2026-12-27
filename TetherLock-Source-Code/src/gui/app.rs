@@ -39,8 +39,8 @@ enum FolderName {
 
 const TABS: [(Tab, &str, Icon); 7] = [
     (Tab::Dashboard, "Dashboard", Icon::Home),
-    (Tab::Keys, "Registered Keys", Icon::Key),
     (Tab::Devices, "USB Devices", Icon::Usb),
+    (Tab::Keys, "Registered Keys", Icon::Key),
     (Tab::Protection, "Removal action", Icon::Bolt),
     (Tab::Settings, "Settings", Icon::Sliders),
     (Tab::Events, "Event log", Icon::List),
@@ -76,7 +76,6 @@ pub struct App {
     message: Option<(bool, String)>,
     /// Token of the key awaiting removal confirmation.
     confirm_unregister: Option<String>,
-    logo: Option<egui::TextureHandle>,
     pending: Option<Guarded>,
     pin_entry: String,
     pin_error: String,
@@ -115,7 +114,6 @@ impl App {
             folder_custom: String::new(),
             message: None,
             confirm_unregister: None,
-            logo: None,
             pending: None,
             pin_entry: String::new(),
             pin_error: String::new(),
@@ -225,6 +223,21 @@ impl App {
         self.running && self.status.pid != 0
     }
 
+    /// Colour of the whole window for the current state.
+    fn mood(&self) -> Mood {
+        if !self.healthy() {
+            return if self.monitor_started.elapsed() < Duration::from_secs(4) { Mood::Pending } else { Mood::Exposed };
+        }
+        if !self.status.error.is_empty() {
+            return Mood::Exposed;
+        }
+        match self.status.state.as_str() {
+            "Protected" => Mood::Safe,
+            "Countdown" | "Action executed" | "Waiting for key" => Mood::Pending,
+            _ => Mood::Exposed,
+        }
+    }
+
     fn arm(&mut self, on: bool) {
         if on {
             if self.keys.iter().any(|(_, d)| sys::program_is_on(d)) {
@@ -300,10 +313,11 @@ impl App {
             Guarded::Remove(_) => "Enter your PIN to remove this key.",
             Guarded::Unlock => "Enter your PIN to change settings.",
         };
-        ui.add_space((ui.available_height() * 0.2).max(20.0));
+        ui.add_space((ui.available_height() * 0.28).max(20.0));
         ui.vertical_centered(|ui| {
             ui.set_max_width(380.0);
-            card(ui, "PIN required", |ui| {
+            egui::Frame::none().fill(surface_color()).stroke(egui::Stroke::new(1.0_f32, accent())).rounding(16.0).inner_margin(20.0).show(ui, |ui| {
+                ui.label(RichText::new("PIN required").font(bold(16.0)));
                 ui.label(reason);
                 let field = ui.add(egui::TextEdit::singleline(&mut self.pin_entry).password(true).hint_text("PIN").desired_width(f32::INFINITY));
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -364,45 +378,43 @@ impl App {
     }
 
     fn dashboard(&mut self, ui: &mut egui::Ui) {
-        let (color, title, note) = if !self.healthy() {
+        let (title, note) = if !self.healthy() {
             if self.monitor_started.elapsed() < Duration::from_secs(4) {
-                (accent(), "Starting the monitor…", String::new())
+                ("Starting the monitor…", String::new())
             } else {
-                (red(), "Monitoring is off", "This computer is not protected.".into())
+                ("Monitoring is off", "This computer is not protected.".into())
             }
         } else if !self.status.error.is_empty() {
-            (red(), "Monitor error", self.status.error.clone())
+            ("Monitor error", self.status.error.clone())
         } else {
             match self.status.state.as_str() {
-                "Protected" => (green(), "Protected", "Unplugging the key runs the action below.".into()),
-                "Countdown" => (red(), "Countdown", format!("Action in {} s", self.status.countdown_secs)),
-                "Action executed" => (accent(), "Action executed", "Plug the key back in.".into()),
-                "Waiting for key" => (accent(), "Waiting for your key", "Protection starts when you plug it in.".into()),
-                _ => (muted(), "Protection is off", "Arm it when you are ready.".into()),
+                "Protected" => ("Protected", "Unplugging the key runs the action below.".into()),
+                "Countdown" => ("Countdown", format!("Action in {} s", self.status.countdown_secs)),
+                "Action executed" => ("Action executed", "Plug the key back in.".into()),
+                "Waiting for key" => ("Waiting for your key", "Protection starts when you plug it in.".into()),
+                _ => ("Protection is off", "Arm it when you are ready.".into()),
             }
         };
-        let protected = self.healthy() && self.status.error.is_empty() && matches!(self.status.state.as_str(), "Protected" | "Countdown");
-        let gap = 14.0;
-        let height = (ui.available_height() - SUMMARY_HEIGHT - gap).max(330.0);
+        let gap = 16.0;
+        let height = (ui.available_height() - SUMMARY_HEIGHT - gap).max(300.0);
         let width = ui.available_width();
         let (panel, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
-        ui.painter().rect_filled(panel, 22.0, surface_color());
-        let content = if self.running { 290.0 } else { 334.0 };
-        let top = panel.top() + ((height - content) / 2.0).max(16.0);
+        // The emblem shrinks in small windows.
+        let below = if self.running { 156.0 } else { 200.0 };
+        let k = ((height - below) / EMBLEM_SIZE).clamp(0.4, 1.0);
+        let top = panel.top() + ((height - below - EMBLEM_SIZE * k) / 2.0).max(0.0);
         let area = egui::Rect::from_min_max(egui::pos2(panel.left(), top), panel.max);
         // A child that takes no space of its own: the panel is already allocated.
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(area));
         {
             let ui = &mut inside;
             ui.vertical_centered(|ui| {
-                let (r, _) = ui.allocate_exact_size(egui::vec2(128.0, 128.0), egui::Sense::hover());
-                ui.painter().rect_stroke(r.shrink(1.5), 48.0, egui::Stroke::new(3.0_f32, color));
-                let lock = if protected { Icon::Lock } else { Icon::Unlock };
-                lock.paint_scaled(ui.painter(), r.center(), color, 2.5);
-                ui.add_space(8.0);
+                let (r, _) = ui.allocate_exact_size(egui::Vec2::splat(EMBLEM_SIZE * k), egui::Sense::hover());
+                emblem(ui.painter(), r.center(), k);
+                ui.add_space(6.0);
                 ui.label(RichText::new(title).font(bold(36.0)));
                 ui.label(RichText::new(note).color(muted()).size(16.0));
-                ui.add_space(12.0);
+                ui.add_space(8.0);
                 if self.registrations.is_empty() {
                     if ui.add(primary("Register a USB key")).clicked() {
                         self.tab = Tab::Devices;
@@ -421,23 +433,22 @@ impl App {
         }
         ui.add_space(gap - ui.spacing().item_spacing.y);
         let connected = self.registrations.iter().filter(|r| self.keys.iter().any(|(t, _)| t == &r.token)).count();
-        let (key, key_note) = match self.registrations.as_slice() {
-            [] => ("None".to_string(), "Key".to_string()),
-            [one] => (one.label(), format!("Key · {}", if connected == 1 { "connected" } else { "not connected" })),
-            all => (format!("{} keys", all.len()), format!("{connected} connected")),
+        let key = match self.registrations.as_slice() {
+            [] => "None".to_string(),
+            [one] => format!("{}, {}", one.label(), if connected == 1 { "connected" } else { "not connected" }),
+            all => format!("{} keys, {connected} connected", all.len()),
         };
         let delay = if self.config.delay_secs == 0 { "Immediate".into() } else { format!("{} s", self.config.delay_secs) };
-        let (action_icon, _) = action_look(self.config.action);
         let mut go = None;
         ui.spacing_mut().item_spacing.x = gap;
         ui.columns(3, |columns| {
-            if summary(&mut columns[0], action_icon, "When removed", self.config.action.label()).clicked() {
+            if summary(&mut columns[0], "When removed", self.config.action.label()).clicked() {
                 go = Some(Tab::Protection);
             }
-            if summary(&mut columns[1], Icon::Key, &key_note, &key).clicked() {
+            if summary(&mut columns[1], "Registered key", &key).clicked() {
                 go = Some(Tab::Keys);
             }
-            if summary(&mut columns[2], Icon::Clock, "Delay", &delay).clicked() {
+            if summary(&mut columns[2], "Delay", &delay).clicked() {
                 go = Some(Tab::Protection);
             }
         });
@@ -543,7 +554,7 @@ impl App {
                         let r = self.rename(&reg.token, &name);
                         self.report(r);
                     }
-                    if ui.button("Verify").clicked() {
+                    if ui.add(accented("Verify")).clicked() {
                         let r = self.verify(&reg.token);
                         self.report(r);
                     }
@@ -644,7 +655,7 @@ impl App {
             ui.columns(2, |columns| {
                 for (column, &a) in columns.iter_mut().zip(pair) {
                     let (icon, note) = action_look(a);
-                    if tile(column, icon, a.label(), note, c.action == a, false).clicked() && c.action != a {
+                    if tile(column, icon, a.label(), note, c.action == a).clicked() && c.action != a {
                         c.action = a;
                         changed = true;
                     }
@@ -715,7 +726,7 @@ impl App {
                 ui.add(egui::TextEdit::singleline(&mut self.pin_fields[i]).password(true).hint_text(*label).margin(egui::vec2(10.0, 7.0)));
             }
             ui.horizontal(|ui| {
-                if ui.button(if set { "Change PIN" } else { "Set PIN" }).clicked() {
+                if ui.add(accented(if set { "Change PIN" } else { "Set PIN" })).clicked() {
                     let r = self.change_pin(false);
                     self.report(r);
                 }
@@ -765,7 +776,7 @@ impl App {
 
     fn events_tab(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Export CSV").clicked() {
+            if ui.add(accented("Export CSV")).clicked() {
                 if let Some(path) = rfd::FileDialog::new().set_file_name("event-log.csv").save_file() {
                     let quote = |s: &str| {
                         let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
@@ -819,35 +830,29 @@ impl App {
         }
         self.tray_request();
         ctx.request_repaint_after(Duration::from_millis(300));
-        let logo = self
-            .logo
-            .get_or_insert_with(|| ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([64, 64], LOGO), Default::default()))
-            .id();
+        set_mood(ctx, self.mood());
 
-        let nav = egui::Frame::none().fill(bg()).inner_margin(14.0);
-        let floating = egui::Frame::none().fill(surface_color()).rounding(22.0).inner_margin(egui::Margin::symmetric(12.0, 18.0));
+        let nav = egui::Frame::none().fill(side_color()).inner_margin(egui::Margin::symmetric(14.0, 24.0));
         let healthy = self.healthy();
         let mut switch_theme = false;
-        egui::SidePanel::left("nav").show_separator_line(false).resizable(false).exact_width(204.0).frame(nav).show(ctx, |ui| {
-            floating.show(ui, |ui| {
-            ui.set_min_size(ui.available_size());
+        egui::SidePanel::left("nav").show_separator_line(false).resizable(false).exact_width(220.0).frame(nav).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.image((logo, egui::vec2(32.0, 32.0)));
+                ui.add_space(14.0);
                 ui.label(RichText::new("TetherLock").font(bold(20.0)));
             });
-            ui.add_space(16.0);
+            ui.add_space(20.0);
             ui.spacing_mut().item_spacing.y = 4.0;
             for (tab, label, icon) in TABS {
                 let on = self.tab == tab;
-                let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::click());
+                let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 44.0), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label));
                 if on || resp.hovered() || resp.has_focus() {
-                    ui.painter().rect_filled(r, 20.0, if on { soft() } else { raised() });
+                    ui.painter().rect_filled(r, 22.0, if on { soft() } else { surface_color() });
                 }
                 let color = if on { accent() } else { muted() };
-                icon.paint(ui.painter(), r.left_center() + egui::vec2(22.0, 0.0), color);
+                icon.paint_scaled(ui.painter(), r.left_center() + egui::vec2(23.0, 0.0), color, 0.9);
                 let font = if on { bold(14.5) } else { egui::FontId::proportional(14.5) };
-                ui.painter().text(r.left_center() + egui::vec2(44.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
+                ui.painter().text(r.left_center() + egui::vec2(46.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
                 if resp.clicked() {
                     self.tab = tab;
                     self.message = None;
@@ -857,17 +862,17 @@ impl App {
                     self.refreshed = None;
                 }
             }
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 let label = if is_light() { "Dark mode" } else { "Light mode" };
                 let button = egui::Button::new(label)
                     .fill(egui::Color32::TRANSPARENT)
-                    .rounding(12.0)
-                    .min_size(egui::vec2(ui.available_width(), 40.0));
+                    .stroke(egui::Stroke::new(1.0_f32, border()))
+                    .rounding(22.0)
+                    .min_size(egui::vec2(150.0, 44.0));
                 switch_theme = ui.add(button).clicked();
                 if !healthy {
                     ui.label(RichText::new("Monitoring is off").color(red()).size(13.0));
                 }
-            });
             });
         });
         if switch_theme {
@@ -878,14 +883,13 @@ impl App {
             }
             ctx.request_repaint();
         }
-        let page = egui::Frame::none().fill(bg()).inner_margin(egui::Margin { left: 0.0, right: 14.0, top: 14.0, bottom: 14.0 });
+        let page = egui::Frame::none().fill(bg()).inner_margin(egui::Margin::symmetric(32.0, 28.0));
         egui::CentralPanel::default().frame(page).show(ctx, |ui| {
             if self.pending.is_some() {
                 self.unlock_view(ui);
                 return;
             }
             if self.tab != Tab::Dashboard {
-                ui.add_space(8.0);
                 ui.heading(TABS.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1));
                 ui.add_space(8.0);
             }

@@ -1,6 +1,7 @@
-//! Visual language: floating rounded panels, one light blue accent, dark or light.
+//! Visual language: flat side menu, rounded cards, and one colour for the whole
+//! window that follows the protection state: green, orange or red. Dark or light.
 use egui::{self, vec2, Color32, FontFamily, FontId, Pos2, RichText, Rounding, Stroke, TextStyle};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 pub const LOGO: &[u8] = include_bytes!("../../assets/tetherlock-logo-64.rgba");
 
@@ -10,27 +11,103 @@ pub fn is_light() -> bool {
     LIGHT.load(Ordering::Relaxed)
 }
 
-/// One colour per role, as (dark, light) hexadecimal values.
-macro_rules! palette {
-    ($($name:ident: $dark:literal, $light:literal;)*) => {$(
+/// What the colour of the window says about the computer.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mood {
+    /// Green: protected.
+    Safe,
+    /// Red: not protected.
+    Exposed,
+    /// Orange: anything in between, such as waiting for the key.
+    Pending,
+}
+
+static MOOD: AtomicU8 = AtomicU8::new(Mood::Exposed as u8);
+
+pub fn mood() -> Mood {
+    match MOOD.load(Ordering::Relaxed) {
+        0 => Mood::Safe,
+        1 => Mood::Exposed,
+        _ => Mood::Pending,
+    }
+}
+
+/// Repaints the whole theme, only when the colour actually changes.
+pub fn set_mood(ctx: &egui::Context, new: Mood) {
+    if MOOD.swap(new as u8, Ordering::Relaxed) != new as u8 {
+        set_theme(ctx, is_light());
+        ctx.request_repaint();
+    }
+}
+
+/// One colour per role. Order: green, red, orange; first dark, then light.
+struct Palette {
+    bg: u32,
+    side: u32,
+    surface: u32,
+    border: u32,
+    muted: u32,
+    text: u32,
+    accent: u32,
+    on_accent: u32,
+    panel: u32,
+    soft: u32,
+}
+
+macro_rules! p {
+    ($($v:literal)*) => {{
+        let [bg, side, surface, border, muted, text, accent, on_accent, panel, soft] = [$($v),*];
+        Palette { bg, side, surface, border, muted, text, accent, on_accent, panel, soft }
+    }};
+}
+
+const DARK: [Palette; 3] = [
+    p!(0x07120d 0x0c1d15 0x11261c 0x2c5440 0xa9c4b6 0xf2f7f4 0x5ee6a0 0x062014 0x10201a 0x1d3a2c),
+    p!(0x140808 0x200d0e 0x2a1213 0x5c2c2e 0xd0adad 0xf7f2f2 0xff6b6b 0x240606 0x221213 0x402022),
+    p!(0x140e06 0x21170a 0x2b1f0e 0x5e4420 0xd2bfa0 0xf7f5f2 0xffa94d 0x241302 0x231a10 0x43301a),
+];
+const LIGHT_SET: [Palette; 3] = [
+    p!(0xf3f7f5 0xffffff 0xffffff 0xc5d6cc 0x4d5f55 0x10201a 0x0f6b44 0xffffff 0xe1f3e9 0xd8f0e3),
+    p!(0xf8f3f3 0xffffff 0xffffff 0xdcc5c4 0x6a5150 0x221414 0xb3261e 0xffffff 0xfbe5e4 0xf8dcda),
+    p!(0xf8f5f1 0xffffff 0xffffff 0xdbcfbd 0x655844 0x221a10 0x8a4b00 0xffffff 0xfaebd8 0xf7e2c6),
+];
+
+fn palette() -> &'static Palette {
+    let set = if is_light() { &LIGHT_SET } else { &DARK };
+    &set[MOOD.load(Ordering::Relaxed) as usize % 3]
+}
+
+fn rgb(v: u32) -> Color32 {
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+macro_rules! roles {
+    ($($name:ident: $field:ident;)*) => {$(
         pub fn $name() -> Color32 {
-            let v: u32 = if is_light() { $light } else { $dark };
-            Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+            rgb(palette().$field)
         }
     )*};
 }
-palette! {
-    bg: 0x0b0d11, 0xe9edf2;
-    surface_color: 0x171a21, 0xffffff;
-    raised: 0x222732, 0xeef1f5;
-    border: 0x272b35, 0xd6dce5;
-    text_color: 0xeef0f4, 0x151a22;
-    muted: 0x9ca3b2, 0x4f5a6b;
-    accent: 0x4cb8ff, 0x005a9e;
-    on_accent: 0x06121f, 0xffffff;
-    soft: 0x18304a, 0xe3f0fb;
-    green: 0x4ad68f, 0x17723f;
-    red: 0xf46d6d, 0xb3261e;
+roles! {
+    bg: bg;
+    side_color: side;
+    surface_color: surface;
+    border: border;
+    muted: muted;
+    text_color: text;
+    accent: accent;
+    on_accent: on_accent;
+    panel_color: panel;
+    soft: soft;
+}
+
+/// Status labels keep their meaning whatever the theme colour is.
+pub fn green() -> Color32 {
+    rgb(if is_light() { 0x0f6b44 } else { 0x5ee6a0 })
+}
+
+pub fn red() -> Color32 {
+    rgb(if is_light() { 0xb3261e } else { 0xff6b6b })
 }
 
 /// Font family for titles: semibold where the system provides it.
@@ -64,7 +141,7 @@ pub fn apply(ctx: &egui::Context, light: bool) {
         for (style, size) in [(TextStyle::Body, 15.0), (TextStyle::Button, 14.5), (TextStyle::Small, 12.5)] {
             s.text_styles.insert(style, FontId::new(size, FontFamily::Proportional));
         }
-        s.text_styles.insert(TextStyle::Heading, bold(24.0));
+        s.text_styles.insert(TextStyle::Heading, bold(26.0));
     });
 }
 
@@ -74,14 +151,14 @@ pub fn set_theme(ctx: &egui::Context, light: bool) {
     v.panel_fill = bg();
     v.window_fill = surface_color();
     v.extreme_bg_color = bg();
-    v.faint_bg_color = raised();
+    v.faint_bg_color = soft();
     v.override_text_color = Some(text_color());
     v.selection.bg_fill = soft();
     v.selection.stroke = Stroke::new(1.0_f32, accent());
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
         w.rounding = Rounding::same(17.0);
-        w.weak_bg_fill = raised();
-        w.bg_fill = raised();
+        w.weak_bg_fill = soft();
+        w.bg_fill = soft();
         w.bg_stroke = Stroke::new(1.0_f32, border());
         w.expansion = 0.0;
     }
@@ -93,7 +170,7 @@ pub fn set_theme(ctx: &egui::Context, light: bool) {
 }
 
 fn surface() -> egui::Frame {
-    egui::Frame::none().fill(surface_color()).rounding(22.0).inner_margin(22.0)
+    egui::Frame::none().fill(surface_color()).rounding(16.0).inner_margin(egui::Margin::symmetric(20.0, 16.0))
 }
 
 pub fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
@@ -110,6 +187,11 @@ pub fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
 
 pub fn primary(text: &str) -> egui::Button<'_> {
     egui::Button::new(RichText::new(text).font(bold(15.0)).color(on_accent())).fill(accent()).stroke(Stroke::NONE).rounding(23.0).min_size(egui::vec2(170.0, 46.0))
+}
+
+/// Accent button of normal height, for the main action of a card.
+pub fn accented(text: &str) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(text).font(bold(14.5)).color(on_accent())).fill(accent()).stroke(Stroke::NONE)
 }
 
 pub fn hint(ui: &mut egui::Ui, text: &str) {
@@ -148,48 +230,92 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     resp
 }
 
-/// Large selectable or clickable block: icon, small caption and title.
-pub fn tile(ui: &mut egui::Ui, icon: Icon, title: &str, note: &str, selected: bool, note_first: bool) -> egui::Response {
+/// Large selectable block: icon, title and short note.
+pub fn tile(ui: &mut egui::Ui, icon: Icon, title: &str, note: &str, selected: bool) -> egui::Response {
     let width = ui.available_width();
     let text_width = (width - 70.0).max(40.0);
-    let layout = |ui: &egui::Ui, text: &str, size: f32, color: Color32| ui.painter().layout(text.to_owned(), FontId::proportional(size), color, text_width);
-    let title_text = layout(ui, title, 15.5, text_color());
-    let note_text = layout(ui, note, 12.5, muted());
+    let title_text = ui.painter().layout(title.to_owned(), bold(15.5), text_color(), text_width);
+    let note_text = ui.painter().layout(note.to_owned(), FontId::proportional(13.0), muted(), text_width);
     let height = (title_text.size().y + note_text.size().y + 30.0).max(68.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let enabled = ui.is_enabled();
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, enabled, selected, format!("{title}. {note}")));
     let hot = resp.hovered() || resp.has_focus();
     let p = ui.painter();
-    let fill = if selected { soft() } else if hot { raised() } else { surface_color() };
-    p.rect_filled(rect, 18.0, fill);
+    let fill = if selected { panel_color() } else if hot { soft() } else { surface_color() };
+    p.rect_filled(rect, 16.0, fill);
     if selected || hot {
-        p.rect_stroke(rect.shrink(0.5), 18.0, Stroke::new(1.0_f32, if selected { accent() } else { border() }));
+        p.rect_stroke(rect.shrink(1.0), 15.0, Stroke::new(2.0_f32, if selected { accent() } else { border() }));
     }
     icon.paint(p, egui::pos2(rect.left() + 30.0, rect.center().y), if selected { accent() } else { muted() });
-    let (first, second) = if note_first { (note_text, title_text) } else { (title_text, note_text) };
-    let top = rect.center().y - (first.size().y + second.size().y + 2.0) / 2.0;
-    let below = top + first.size().y + 2.0;
-    p.galley(egui::pos2(rect.left() + 56.0, top), first, text_color());
-    p.galley(egui::pos2(rect.left() + 56.0, below), second, text_color());
+    let top = rect.center().y - (title_text.size().y + note_text.size().y + 2.0) / 2.0;
+    let below = top + title_text.size().y + 2.0;
+    p.galley(egui::pos2(rect.left() + 56.0, top), title_text, text_color());
+    p.galley(egui::pos2(rect.left() + 56.0, below), note_text, muted());
     resp
 }
 
-/// Dashboard summary: icon on top, then caption and value.
-pub fn summary(ui: &mut egui::Ui, icon: Icon, caption: &str, value: &str) -> egui::Response {
+/// Dashboard summary: caption and value.
+pub fn summary(ui: &mut egui::Ui, caption: &str, value: &str) -> egui::Response {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, SUMMARY_HEIGHT), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{caption}: {value}")));
     let p = ui.painter();
-    p.rect_filled(rect, 22.0, if resp.hovered() || resp.has_focus() { raised() } else { surface_color() });
-    icon.paint(p, rect.left_top() + vec2(29.0, 28.0), accent());
-    let clip = p.with_clip_rect(rect.shrink2(vec2(14.0, 0.0)));
-    clip.text(rect.left_top() + vec2(20.0, 52.0), egui::Align2::LEFT_TOP, caption, FontId::proportional(13.0), muted());
-    clip.text(rect.left_top() + vec2(20.0, 72.0), egui::Align2::LEFT_TOP, value, bold(17.0), text_color());
+    p.rect_filled(rect, 16.0, if resp.hovered() || resp.has_focus() { soft() } else { surface_color() });
+    let wrap = (width - 36.0).max(40.0);
+    let head = p.layout(caption.to_owned(), FontId::proportional(13.0), muted(), wrap);
+    // Long key names wrap instead of being cut off.
+    let body = p.layout(value.to_owned(), bold(17.0), text_color(), wrap);
+    let top = rect.center().y - (head.size().y + body.size().y + 8.0) / 2.0;
+    let below = top + head.size().y + 8.0;
+    let clip = p.with_clip_rect(rect.shrink(6.0));
+    clip.galley(egui::pos2(rect.left() + 20.0, top), head, muted());
+    clip.galley(egui::pos2(rect.left() + 20.0, below), body, text_color());
     resp
 }
 
-pub const SUMMARY_HEIGHT: f32 = 108.0;
+pub const SUMMARY_HEIGHT: f32 = 112.0;
+
+/// Diameter of the status emblem at full size.
+pub const EMBLEM_SIZE: f32 = 284.0;
+
+/// Double ring with a shield: check when safe, cross when exposed, else "!".
+pub fn emblem(p: &egui::Painter, c: Pos2, k: f32) {
+    let color = accent();
+    p.circle_stroke(c, 141.0 * k, Stroke::new(2.0 * k, color.gamma_multiply(0.35)));
+    p.circle_filled(c, 122.0 * k, panel_color());
+    p.circle_stroke(c, 101.0 * k, Stroke::new(8.0 * k, color));
+    // Shield and mark on a 100 x 112 grid.
+    let at = |x: f32, y: f32| c + vec2(x - 50.0, y - 56.0) * (0.94 * k);
+    let s = Stroke::new(5.6 * k, color);
+    let line = |points: &[(f32, f32)]| {
+        p.add(egui::Shape::line(points.iter().map(|&(x, y)| at(x, y)).collect(), s));
+    };
+    let curve = |a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)| {
+        (1..=16).map(move |i| {
+            let t = i as f32 / 16.0;
+            let u = 1.0 - t;
+            let mix = |a: f32, b: f32, c: f32, d: f32| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
+            (mix(a.0, b.0, c.0, d.0), mix(a.1, b.1, c.1, d.1))
+        })
+    };
+    let mut shield = vec![(50.0, 4.0), (94.0, 20.0), (94.0, 54.0)];
+    shield.extend(curve((94.0, 54.0), (94.0, 82.0), (75.0, 99.0), (50.0, 108.0)));
+    shield.extend(curve((50.0, 108.0), (25.0, 99.0), (6.0, 82.0), (6.0, 54.0)));
+    shield.push((6.0, 20.0));
+    p.add(egui::Shape::closed_line(shield.iter().map(|&(x, y)| at(x, y)).collect(), s));
+    match mood() {
+        Mood::Safe => line(&[(33.0, 56.0), (45.0, 68.0), (68.0, 43.0)]),
+        Mood::Exposed => {
+            line(&[(36.0, 42.0), (64.0, 70.0)]);
+            line(&[(64.0, 42.0), (36.0, 70.0)]);
+        }
+        Mood::Pending => {
+            line(&[(50.0, 34.0), (50.0, 66.0)]);
+            p.circle_filled(at(50.0, 80.0), 3.6 * k, color);
+        }
+    }
+}
 
 /// Line icons drawn by the program, so no icon font is needed.
 #[derive(Clone, Copy)]
@@ -202,13 +328,11 @@ pub enum Icon {
     List,
     Info,
     Lock,
-    Unlock,
     Moon,
     Snow,
     Power,
     Restart,
     Terminal,
-    Clock,
 }
 
 impl Icon {
@@ -275,12 +399,11 @@ impl Icon {
                 line(&[(0.0, -0.5), (0.0, 4.5)]);
                 dot(0.0, -4.0, 1.3);
             }
-            Icon::Lock | Icon::Unlock => {
+            Icon::Lock => {
                 boxed(-7.0, -1.0, 14.0, 10.0);
-                let lift = if matches!(self, Icon::Unlock) { -2.0 } else { 0.0 };
-                arc(0.0, -4.0 + lift, 4.5, 180.0, 360.0);
-                line(&[(-4.5, -4.0 + lift), (-4.5, -1.0)]);
-                line(&[(4.5, -4.0 + lift), (4.5, if lift == 0.0 { -1.0 } else { -4.0 })]);
+                arc(0.0, -4.0, 4.5, 180.0, 360.0);
+                line(&[(-4.5, -4.0), (-4.5, -1.0)]);
+                line(&[(4.5, -4.0), (4.5, -1.0)]);
                 dot(0.0, 4.0, 1.6);
             }
             Icon::Moon => {
@@ -305,10 +428,6 @@ impl Icon {
                 boxed(-9.0, -8.0, 18.0, 16.0);
                 line(&[(-5.0, -3.0), (-2.0, 0.0), (-5.0, 3.0)]);
                 line(&[(0.0, 4.0), (5.0, 4.0)]);
-            }
-            Icon::Clock => {
-                ring(0.0, 0.0, 8.5);
-                line(&[(0.0, -5.0), (0.0, 0.0), (3.5, 2.0)]);
             }
         }
     }
