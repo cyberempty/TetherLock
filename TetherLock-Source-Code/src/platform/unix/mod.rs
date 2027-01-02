@@ -52,6 +52,8 @@ pub fn epoch_secs() -> u64 {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const REQUEST_DISARM: u64 = 1;
 pub const REQUEST_STOP: u64 = 2;
+/// Like REQUEST_STOP, but also closes the window if one is open.
+pub const REQUEST_EXIT: u64 = 3;
 
 /// The lock is released by the system when the process ends, however it ends.
 fn claim(name: &str) -> bool {

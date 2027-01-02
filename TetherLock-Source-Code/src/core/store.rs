@@ -90,6 +90,14 @@ impl Store {
     pub fn set_flag(&self, name: &str, v: bool) -> Result<()> {
         self.put(name, &v)
     }
+    /// A short piece of text left for the window to pick up once, such as a
+    /// notice from the monitor (empty string when there is none).
+    pub fn string(&self, name: &str) -> String {
+        self.get::<String>(name).ok().flatten().unwrap_or_default()
+    }
+    pub fn set_string(&self, name: &str, v: &str) -> Result<()> {
+        self.put(name, &v)
+    }
 
     pub fn log(&self, when: &str, kind: &str, detail: &str) {
         // A logging error must never stop protection.

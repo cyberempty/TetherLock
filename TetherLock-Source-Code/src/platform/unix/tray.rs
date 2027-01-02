@@ -1,6 +1,6 @@
 //! Tray icon through the StatusNotifierItem protocol (KDE, and GNOME with the
 //! AppIndicator extension).
-use super::{open_ui, REQUEST_DISARM, REQUEST_STOP};
+use super::{open_ui, REQUEST_DISARM, REQUEST_EXIT, REQUEST_STOP};
 use anyhow::{anyhow, Result};
 use ksni::blocking::TrayMethods;
 use ksni::menu::StandardItem;
@@ -12,6 +12,7 @@ enum Choice {
     Open,
     Toggle,
     Stop,
+    Exit,
 }
 
 struct Icon {
@@ -25,12 +26,13 @@ fn pixmap(state: Indicator) -> ksni::Icon {
     let mut data = include_bytes!("../../../assets/tetherlock-logo-64.rgba").to_vec();
     let dot = match state {
         Indicator::Standby => None,
-        Indicator::Armed => Some([46, 204, 113, 255]),
-        Indicator::Disarmed => Some([231, 76, 60, 255]),
+        Indicator::Armed => Some([47, 224, 122, 255]),
+        Indicator::Disarmed => Some([255, 77, 77, 255]),
+        Indicator::Pending => Some([255, 169, 77, 255]),
     };
     for (i, px) in data.chunks_exact_mut(4).enumerate() {
-        let (x, y) = ((i % 64) as i32 - 49, (i / 64) as i32 - 49);
-        if let Some(dot) = dot.filter(|_| x * x + y * y <= 14 * 14) {
+        let (x, y) = ((i % 64) as i32 - 51, (i / 64) as i32 - 51);
+        if let Some(dot) = dot.filter(|_| x * x + y * y <= 13 * 13) {
             px.copy_from_slice(&dot);
         }
         px.rotate_right(1);
@@ -67,6 +69,7 @@ impl ksni::Tray for Icon {
             item(if self.armed { "Disarm protection" } else { "Arm protection" }, || Choice::Toggle),
             ksni::MenuItem::Separator,
             item("Stop monitoring", || Choice::Stop),
+            item("Exit", || Choice::Exit),
         ]
     }
 }
@@ -105,12 +108,18 @@ impl Tray {
                 Choice::Open => open_ui(),
                 Choice::Toggle if locked => ask(REQUEST_DISARM),
                 Choice::Stop if locked => ask(REQUEST_STOP),
+                Choice::Exit if locked => ask(REQUEST_EXIT),
                 Choice::Toggle if !w.config.armed && w.registrations.is_empty() => open_ui(),
                 Choice::Toggle => {
                     let armed = !w.config.armed;
                     let _ = w.store.update_config(|c| c.armed = armed);
                 }
                 Choice::Stop => return true,
+                Choice::Exit => {
+                    // A window may be open even without a PIN: have it close itself too.
+                    let _ = w.store.set_flag("exit_requested", true);
+                    return true;
+                }
             }
         }
         false

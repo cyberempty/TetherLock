@@ -22,6 +22,7 @@ const CMD_OPEN: usize = 1;
 const CMD_ARM: usize = 2;
 const CMD_DISARM: usize = 3;
 const CMD_EXIT: usize = 4;
+const CMD_QUIT: usize = 5;
 /// Extra checks after a device event, while Windows finishes (ms).
 const SETTLE_MS: [u64; 3] = [300, 1500, 4000];
 
@@ -80,6 +81,7 @@ fn notify_data(hwnd: HWND, state: Indicator, text: &str) -> NOTIFYICONDATAW {
         Indicator::Standby => 1,
         Indicator::Armed => 2,
         Indicator::Disarmed => 3,
+        Indicator::Pending => 4,
     };
     n.hIcon = unsafe { LoadIconW(GetModuleHandleW(null()), icon as *const u16) };
     for (dst, src) in n.szTip.iter_mut().zip(wide(text).into_iter().take(127)) {
@@ -184,6 +186,7 @@ fn show_menu(hwnd: HWND) {
         AppendMenuW(menu, MF_STRING, id, wide(label).as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, CMD_EXIT, wide("Stop monitoring").as_ptr());
+        AppendMenuW(menu, MF_STRING, CMD_QUIT, wide("Exit").as_ptr());
         let mut p = POINT { x: 0, y: 0 };
         GetCursorPos(&mut p);
         SetForegroundWindow(hwnd);
@@ -193,6 +196,7 @@ fn show_menu(hwnd: HWND) {
             CMD_OPEN => open_ui(),
             CMD_DISARM if locked => ask_pin(REQUEST_DISARM),
             CMD_EXIT if locked => ask_pin(REQUEST_STOP),
+            CMD_QUIT if locked => ask_pin(REQUEST_EXIT),
             CMD_ARM | CMD_DISARM => {
                 with(|m| {
                     if !m.core.registrations.is_empty() || choice == CMD_DISARM {
@@ -204,6 +208,13 @@ fn show_menu(hwnd: HWND) {
                 PostMessageW(hwnd, WM_RELOAD, 0, 0);
             }
             CMD_EXIT => exit_cleanly(hwnd, "Stopped by the user"),
+            CMD_QUIT => {
+                // A window may be open even without a PIN: have it close itself too.
+                with(|m| {
+                    let _ = m.core.store.set_flag("exit_requested", true);
+                });
+                exit_cleanly(hwnd, "Stopped by the user (Exit)");
+            }
             _ => {}
         }
     }

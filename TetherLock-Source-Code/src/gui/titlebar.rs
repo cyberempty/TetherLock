@@ -29,9 +29,14 @@ pub fn show(ctx: &egui::Context) {
             let rect = Rect::from_min_size(pos2(screen.right() - (3 - n) as f32 * BUTTON, screen.top()), vec2(BUTTON, HEIGHT));
             let resp = ui.interact(rect, ui.id().with(name), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+            if resp.hovered() {
+                ctx.set_cursor_icon(CursorIcon::PointingHand);
+            }
             let hot = resp.hovered() || resp.has_focus();
+            let pressed = resp.is_pointer_button_down_on();
             if hot {
-                ui.painter().rect_filled(rect, 0.0, if n == 2 { Color32::from_rgb(0xc4, 0x2b, 0x1c) } else { soft() });
+                let fill = if n == 2 { Color32::from_rgb(0xc4, 0x2b, 0x1c) } else { soft() };
+                ui.painter().rect_filled(rect, 0.0, if pressed { fill.gamma_multiply(0.8) } else { fill });
             }
             let color = match (hot, n) {
                 (true, 2) => Color32::WHITE,

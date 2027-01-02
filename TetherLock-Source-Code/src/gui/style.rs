@@ -155,6 +155,7 @@ pub fn set_theme(ctx: &egui::Context, light: bool) {
     v.override_text_color = Some(text_color());
     v.selection.bg_fill = soft();
     v.selection.stroke = Stroke::new(1.0_f32, accent());
+    v.interact_cursor = Some(egui::CursorIcon::PointingHand);
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
         w.rounding = Rounding::same(17.0);
         w.weak_bg_fill = soft();
@@ -163,6 +164,10 @@ pub fn set_theme(ctx: &egui::Context, light: bool) {
         w.expansion = 0.0;
     }
     v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, muted());
+    // Pressed: a touch darker, so clicking any of these buttons gives visible feedback.
+    v.widgets.active.weak_bg_fill = soft().gamma_multiply(0.8);
+    v.widgets.active.bg_fill = soft().gamma_multiply(0.8);
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, muted());
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border());
     ctx.set_theme(theme);
     ctx.set_visuals(v);
@@ -185,13 +190,31 @@ pub fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(6.0);
 }
 
-pub fn primary(text: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(text).font(bold(15.0)).color(on_accent())).fill(accent()).stroke(Stroke::NONE).rounding(23.0).min_size(egui::vec2(170.0, 46.0))
+/// A solid accent button: rounded, sized to its text, and a little darker
+/// while hovered or pressed so clicking it gives clear feedback.
+fn solid_button(ui: &mut egui::Ui, text: &str, font: FontId, min: egui::Vec2, pad: f32) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, on_accent());
+    let size = egui::vec2((galley.size().x + pad).max(min.x), galley.size().y.max(min.y));
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+    let enabled = ui.is_enabled();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let shade = if resp.is_pointer_button_down_on() { 0.8 } else if resp.hovered() || resp.has_focus() { 0.9 } else { 1.0 };
+    ui.painter().rect_filled(rect, size.y / 2.0, accent().gamma_multiply(shade));
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, on_accent());
+    resp
 }
 
-/// Accent button of normal height, for the main action of a card.
-pub fn accented(text: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(text).font(bold(14.5)).color(on_accent())).fill(accent()).stroke(Stroke::NONE)
+/// Large accent button, for a dashboard's main action.
+pub fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    solid_button(ui, text, bold(15.0), egui::vec2(170.0, 46.0), 40.0)
+}
+
+/// Accent button sized to its text, for the main action of a card.
+pub fn accented(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    solid_button(ui, text, bold(14.5), egui::vec2(0.0, 36.0), 28.0)
 }
 
 pub fn hint(ui: &mut egui::Ui, text: &str) {
@@ -215,6 +238,9 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool, label: &str) -> egui::Response {
     if resp.clicked() {
         *on = !*on;
         resp.mark_changed();
+    }
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let enabled = ui.is_enabled();
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *on, label));
@@ -241,6 +267,9 @@ pub fn tile(ui: &mut egui::Ui, icon: Icon, title: &str, note: &str, selected: bo
     let enabled = ui.is_enabled();
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, enabled, selected, format!("{title}. {note}")));
     let hot = resp.hovered() || resp.has_focus();
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     let p = ui.painter();
     let fill = if selected { panel_color() } else if hot { soft() } else { surface_color() };
     p.rect_filled(rect, 16.0, fill);
@@ -260,6 +289,9 @@ pub fn summary(ui: &mut egui::Ui, caption: &str, value: &str) -> egui::Response 
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, SUMMARY_HEIGHT), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{caption}: {value}")));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     let p = ui.painter();
     p.rect_filled(rect, 16.0, if resp.hovered() || resp.has_focus() { soft() } else { surface_color() });
     let wrap = (width - 36.0).max(40.0);

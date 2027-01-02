@@ -51,6 +51,8 @@ pub fn now_string() -> String {
 /// Values of the "pin_request" entry: what the tray asks the window to confirm.
 pub const REQUEST_DISARM: u64 = 1;
 pub const REQUEST_STOP: u64 = 2;
+/// Like REQUEST_STOP, but also closes the window if one is open.
+pub const REQUEST_EXIT: u64 = 3;
 
 /// False if a window is already open. The handle stays open for the process lifetime.
 pub fn claim_window() -> bool {

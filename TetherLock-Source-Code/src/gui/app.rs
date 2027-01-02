@@ -26,6 +26,8 @@ enum Tab {
 enum Guarded {
     Disarm,
     Stop,
+    /// Stops monitoring and also closes this window, same as the tray's "Exit".
+    Exit,
     Remove(String),
     /// Edit settings while protection stays armed.
     Unlock,
@@ -75,6 +77,8 @@ pub struct App {
     folder_choice: FolderName,
     folder_custom: String,
     message: Option<(bool, String)>,
+    /// When the current message appeared: it disappears on its own after a while.
+    message_at: Instant,
     /// Token of the key awaiting removal confirmation.
     confirm_unregister: Option<String>,
     pending: Option<Guarded>,
@@ -114,6 +118,7 @@ impl App {
             folder_choice: FolderName::Default,
             folder_custom: String::new(),
             message: None,
+            message_at: Instant::now(),
             confirm_unregister: None,
             pending: None,
             pin_entry: String::new(),
@@ -141,13 +146,19 @@ impl App {
     }
 
     fn report(&mut self, result: Result<String>) {
-        self.message = Some(match result {
-            Ok(m) => (true, m),
+        match result {
+            Ok(m) => self.notify(true, m),
             Err(e) => {
                 self.log("Error", &format!("{e:#}"));
-                (false, format!("{e:#}"))
+                self.notify(false, format!("{e:#}"));
             }
-        });
+        }
+    }
+
+    /// Shows a message as a toast; it clears itself after a few seconds.
+    fn notify(&mut self, ok: bool, text: String) {
+        self.message = Some((ok, text));
+        self.message_at = Instant::now();
     }
 
     fn start_monitor(&mut self) {
@@ -174,14 +185,14 @@ impl App {
             }
             (c, r) => {
                 let e = c.err().or(r.err()).map(|e| e.to_string()).unwrap_or_default();
-                self.message = Some((false, format!("Database unreadable: {e}")));
+                self.notify(false, format!("Database unreadable: {e}"));
             }
         }
         self.status = self.store.status().unwrap_or_default();
         self.running = sys::monitor_running();
         match devices::list() {
             Ok(d) => self.devices = d,
-            Err(e) => self.message = Some((false, e.to_string())),
+            Err(e) => self.notify(false, e.to_string()),
         }
         if self.tab == Tab::Events {
             self.events = self.store.events(500).unwrap_or_default();
@@ -222,6 +233,56 @@ impl App {
 
     fn healthy(&self) -> bool {
         self.running && self.status.pid != 0
+    }
+
+    /// A tiny round "x": dismisses a notice. Drawn with lines, not a glyph,
+    /// so it always renders the same whatever font is installed.
+    fn close_button(ui: &mut egui::Ui) -> bool {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            ui.painter().circle_filled(rect.center(), 10.0, soft());
+        }
+        let color = if resp.hovered() { text_color() } else { muted() };
+        let line = egui::Stroke::new(1.3_f32, color);
+        let c = rect.center();
+        ui.painter().line_segment([c + egui::vec2(-4.0, -4.0), c + egui::vec2(4.0, 4.0)], line);
+        ui.painter().line_segment([c + egui::vec2(4.0, -4.0), c + egui::vec2(-4.0, 4.0)], line);
+        resp.clicked()
+    }
+
+    /// A small floating notice over the top right corner, like an app
+    /// notification: it never pushes the page content down.
+    fn toast(&mut self, ctx: &egui::Context) {
+        if self.message.is_some() && self.message_at.elapsed() >= Duration::from_secs(3) {
+            self.message = None;
+        }
+        let Some((ok, text)) = self.message.clone() else { return };
+        let color = if ok { green() } else { red() };
+        let mut open = true;
+        egui::Area::new(egui::Id::new("toast"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-18.0, titlebar::HEIGHT + 14.0))
+            .show(ctx, |ui| {
+                ui.set_max_width(320.0);
+                egui::Frame::none()
+                    .fill(panel_color())
+                    .stroke(egui::Stroke::new(1.0_f32, color.gamma_multiply(0.5)))
+                    .rounding(14.0)
+                    .inner_margin(egui::Margin::symmetric(14.0, 11.0))
+                    .shadow(egui::epaint::Shadow { offset: egui::vec2(0.0, 6.0), blur: 18.0, spread: 0.0, color: egui::Color32::from_black_alpha(60) })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Label::new(RichText::new(&text).color(color).size(13.5)).wrap());
+                            if Self::close_button(ui) {
+                                open = false;
+                            }
+                        });
+                    });
+            });
+        if !open {
+            self.message = None;
+        }
     }
 
     /// Colour of the whole window for the current state.
@@ -281,11 +342,33 @@ impl App {
                 sys::notify_monitor();
                 self.report(r);
             }
+            Guarded::Exit => {
+                let r = self.store.set_flag("stop_requested", true).and_then(|_| self.store.set_flag("exit_requested", true));
+                sys::notify_monitor();
+                if let Err(e) = r {
+                    self.report(Err(e));
+                }
+            }
             Guarded::Remove(token) => {
                 let r = self.unregister(&token);
                 self.report(r);
                 self.refresh();
             }
+        }
+    }
+
+    /// Closes this window if the tray's "Exit" was chosen without a PIN, and
+    /// shows a notice the monitor may have left (such as a tampered key).
+    fn poll_background(&mut self, ctx: &egui::Context) {
+        if self.store.flag("exit_requested") {
+            let _ = self.store.set_flag("exit_requested", false);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        let notice = self.store.string("notice");
+        if !notice.is_empty() {
+            let _ = self.store.set_string("notice", "");
+            self.notify(false, notice);
         }
     }
 
@@ -301,7 +384,11 @@ impl App {
         self.config.pin_hash = c.pin_hash;
         // Never act without the PIN screen: a stale request is ignored.
         if self.locked() {
-            self.request(if request == sys::REQUEST_STOP { Guarded::Stop } else { Guarded::Disarm });
+            self.request(match request {
+                r if r == sys::REQUEST_STOP => Guarded::Stop,
+                r if r == sys::REQUEST_EXIT => Guarded::Exit,
+                _ => Guarded::Disarm,
+            });
         }
     }
 
@@ -311,6 +398,7 @@ impl App {
         let reason = match what {
             Guarded::Disarm => "Enter your PIN to disarm protection.",
             Guarded::Stop => "Enter your PIN to stop monitoring.",
+            Guarded::Exit => "Enter your PIN to exit TetherLock.",
             Guarded::Remove(_) => "Enter your PIN to remove this key.",
             Guarded::Unlock => "Enter your PIN to change settings.",
         };
@@ -329,7 +417,7 @@ impl App {
                 let mut confirm = enter;
                 let mut cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
                 ui.horizontal(|ui| {
-                    confirm |= ui.add(primary("Confirm")).clicked();
+                    confirm |= primary(ui, "Confirm").clicked();
                     cancel |= ui.button("Cancel").clicked();
                 });
                 if cancel {
@@ -417,14 +505,14 @@ impl App {
                 ui.label(RichText::new(note).color(muted()).size(16.0));
                 ui.add_space(8.0);
                 if self.registrations.is_empty() {
-                    if ui.add(primary("Register a USB key")).clicked() {
+                    if primary(ui, "Register a USB key").clicked() {
                         self.tab = Tab::Devices;
                     }
                 } else if self.config.armed {
-                    if ui.add(primary("Disarm protection")).clicked() {
+                    if primary(ui, "Disarm protection").clicked() {
                         self.request(Guarded::Disarm);
                     }
-                } else if ui.add(primary("Arm protection")).clicked() {
+                } else if primary(ui, "Arm protection").clicked() {
                     self.arm(true);
                 }
                 if !self.running && ui.button("Start monitoring").clicked() {
@@ -527,7 +615,7 @@ impl App {
         if self.registrations.is_empty() {
             card(ui, "", |ui| {
                 hint(ui, "No key yet.");
-                if ui.add(primary("Register a USB key")).clicked() {
+                if primary(ui, "Register a USB key").clicked() {
                     self.tab = Tab::Devices;
                 }
             });
@@ -555,7 +643,7 @@ impl App {
                         let r = self.rename(&reg.token, &name);
                         self.report(r);
                     }
-                    if ui.add(accented("Verify")).clicked() {
+                    if accented(ui, "Verify").clicked() {
                         let r = self.verify(&reg.token);
                         self.report(r);
                     }
@@ -599,7 +687,7 @@ impl App {
                     ui.colored_label(accent(), "Weak identification: with no serial number the registration file is also used, and anyone can copy it.");
                 }
                 let chosen = self.selected.as_deref() == Some(&d.instance_id);
-                if ui.add(egui::Button::new(if chosen { "Selected" } else { "Select" }).selected(chosen)).clicked() {
+                if ui.add(egui::Button::new(if chosen { "Selected" } else { "Select" }).selected(chosen).rounding(17.0)).clicked() {
                     self.selected = Some(d.instance_id.clone());
                     self.volume = 0;
                 }
@@ -609,7 +697,7 @@ impl App {
             card(ui, &format!("Register {}", d.display_name()), |ui| {
                 if d.volumes.len() > 1 {
                     for (i, v) in d.volumes.iter().enumerate() {
-                        ui.radio_value(&mut self.volume, i, format!("{} {}", v.root, v.label));
+                        ui.radio_value(&mut self.volume, i, format!("{} {}", v.root, v.label)).on_hover_cursor(egui::CursorIcon::PointingHand);
                     }
                 }
                 ui.horizontal(|ui| {
@@ -617,15 +705,15 @@ impl App {
                     ui.add(egui::TextEdit::singleline(&mut self.new_name).hint_text("Keychain, Backup…").char_limit(32));
                 });
                 ui.label("Folder name on the key:");
-                ui.radio_value(&mut self.folder_choice, FolderName::Default, usbfiles::DEFAULT_FOLDER);
+                ui.radio_value(&mut self.folder_choice, FolderName::Default, usbfiles::DEFAULT_FOLDER).on_hover_cursor(egui::CursorIcon::PointingHand);
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.folder_choice, FolderName::Custom, "Custom");
+                    ui.radio_value(&mut self.folder_choice, FolderName::Custom, "Custom").on_hover_cursor(egui::CursorIcon::PointingHand);
                     ui.add_enabled(self.folder_choice == FolderName::Custom, egui::TextEdit::singleline(&mut self.folder_custom));
                 });
-                ui.radio_value(&mut self.folder_choice, FolderName::Random, "Random");
+                ui.radio_value(&mut self.folder_choice, FolderName::Random, "Random").on_hover_cursor(egui::CursorIcon::PointingHand);
                 ui.label("No existing file is deleted and the drive is not formatted.");
                 hint(ui, "Other registered keys are kept. Unplugging any connected registered key runs the action.");
-                if ui.add(primary("Register")).clicked() {
+                if accented(ui, "Register").clicked() {
                     let r = self.register(&d);
                     self.report(r);
                     self.new_name.clear();
@@ -688,7 +776,7 @@ impl App {
                             c.command_auth = auth;
                             changed = true;
                         }
-                        Err(e) => self.message = Some((false, e.to_string())),
+                        Err(e) => self.notify(false, e.to_string()),
                     }
                 }
             });
@@ -727,7 +815,7 @@ impl App {
                 ui.add(egui::TextEdit::singleline(&mut self.pin_fields[i]).password(true).hint_text(*label).margin(egui::vec2(10.0, 7.0)));
             }
             ui.horizontal(|ui| {
-                if ui.add(accented(if set { "Change PIN" } else { "Set PIN" })).clicked() {
+                if accented(ui, if set { "Change PIN" } else { "Set PIN" }).clicked() {
                     let r = self.change_pin(false);
                     self.report(r);
                 }
@@ -777,7 +865,7 @@ impl App {
 
     fn events_tab(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.add(accented("Export CSV")).clicked() {
+            if accented(ui, "Export CSV").clicked() {
                 if let Some(path) = rfd::FileDialog::new().set_file_name("event-log.csv").save_file() {
                     let quote = |s: &str| {
                         let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
@@ -830,6 +918,7 @@ impl App {
             self.refresh();
         }
         self.tray_request();
+        self.poll_background(ctx);
         ctx.request_repaint_after(Duration::from_millis(300));
         set_mood(ctx, self.mood());
         titlebar::show(ctx);
@@ -848,6 +937,9 @@ impl App {
                 let on = self.tab == tab;
                 let (r, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 44.0), egui::Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label));
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
                 if on || resp.hovered() || resp.has_focus() {
                     ui.painter().rect_filled(r, 22.0, if on { soft() } else { surface_color() });
                 }
@@ -885,6 +977,7 @@ impl App {
             }
             ctx.request_repaint();
         }
+        self.toast(ctx);
         let page = egui::Frame::none().fill(bg()).inner_margin(egui::Margin { left: 32.0, right: 32.0, top: titlebar::HEIGHT + 8.0, bottom: 28.0 });
         egui::CentralPanel::default().frame(page).show(ctx, |ui| {
             if self.pending.is_some() {
@@ -894,16 +987,6 @@ impl App {
             if self.tab != Tab::Dashboard {
                 ui.heading(TABS.iter().find(|t| t.0 == self.tab).map_or("", |t| t.1));
                 ui.add_space(8.0);
-            }
-            if let Some((ok, text)) = self.message.clone() {
-                card(ui, "", |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.button("Dismiss").clicked() {
-                            self.message = None;
-                        }
-                        ui.add(egui::Label::new(RichText::new(text).color(if ok { green() } else { red() })).wrap());
-                    });
-                });
             }
             egui::ScrollArea::vertical().id_salt(self.tab as u8).auto_shrink(false).show(ui, |ui| {
                 if self.tab != Tab::Dashboard {

@@ -137,12 +137,18 @@ pub fn combine(keys: &[Presence]) -> Presence {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Indicator {
+    /// No dot: nothing registered yet.
     Standby,
+    /// Green: protected.
     Armed,
+    /// Red: not protected.
     Disarmed,
+    /// Orange: in between, such as waiting for the key or counting down.
+    Pending,
 }
 
-/// Tray indicator. `interrupted` means suspended or a monitor error.
+/// Tray indicator, matching the colour of the window. `interrupted` means
+/// suspended or a monitor error.
 pub fn indicator(registered: bool, armed: bool, state: State, interrupted: bool) -> Indicator {
     if interrupted {
         Indicator::Disarmed
@@ -150,9 +156,11 @@ pub fn indicator(registered: bool, armed: bool, state: State, interrupted: bool)
         Indicator::Standby
     } else if !armed {
         Indicator::Disarmed
-    } else if matches!(state, State::Protected | State::Countdown { .. }) {
-        Indicator::Armed
     } else {
-        Indicator::Standby
+        match state {
+            State::Protected => Indicator::Armed,
+            State::WaitingKey | State::Countdown { .. } | State::Triggered => Indicator::Pending,
+            State::Disarmed => Indicator::Disarmed,
+        }
     }
 }

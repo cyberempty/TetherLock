@@ -1,4 +1,5 @@
 1 ICON "tetherlock.ico"
 2 ICON "tetherlock-armed.ico"
 3 ICON "tetherlock-disarmed.ico"
+4 ICON "tetherlock-pending.ico"
 1 24 "tetherlock.manifest"
