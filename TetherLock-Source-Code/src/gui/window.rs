@@ -54,6 +54,15 @@ impl Shell {
         // Windows drops the shadow of a frameless window unless asked to keep it.
         #[cfg(windows)]
         let attributes = winit::platform::windows::WindowAttributesExtWindows::with_undecorated_shadow(attributes, true);
+        // So the taskbar and app menu can match this window to an installed
+        // tetherlock.desktop and show its icon (X11 WM_CLASS / Wayland app_id).
+        #[cfg(target_os = "linux")]
+        let attributes = {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            use winit::platform::x11::WindowAttributesExtX11;
+            let attributes = WindowAttributesExtX11::with_name(attributes, "TetherLock", "TetherLock");
+            WindowAttributesExtWayland::with_name(attributes, "TetherLock", "TetherLock")
+        };
         let window = Rc::new(events.create_window(attributes)?);
         let context = softbuffer::Context::new(window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
         let surface = softbuffer::Surface::new(&context, window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;

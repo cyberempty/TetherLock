@@ -82,6 +82,8 @@ chmod +x TetherLock
 ./TetherLock
 ```
 
+3. Optional: to show the TetherLock icon in your app menu and taskbar, run `./install-menu-icon.sh` once. Being portable, TetherLock is not installed anywhere, so Linux has no icon to show until this is done; nothing outside your own user folders is changed, and moving the folder just means running it again.
+
 ### Upgrading
 
 Open **Settings**, choose **Stop monitoring**, replace only the program file and keep the `data` folder: it holds your keys and settings.

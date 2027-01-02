@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TetherLock
+Comment=Turns a USB flash drive into a physical security key
+Exec=TetherLock
+Icon=tetherlock
+Terminal=false
+Categories=Utility;Security;
+StartupWMClass=TetherLock
